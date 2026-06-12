@@ -1,293 +1,182 @@
-import { useState, useEffect } from 'react';
-import { Search, Filter, LogIn, LogOut } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { attendanceAPI, usersAPI, classesAPI } from '../services/api';
-import LoadingSpinner from '../components/ui/LoadingSpinner';
+import { useEffect, useState } from 'react';
+import { Save, CheckCircle, XCircle, Clock } from 'lucide-react';
+import { classAPI, attendanceAPI } from '../services/api';
+import Button from '../components/ui/Button';
+import Select from '../components/ui/Select';
+import Input from '../components/ui/Input';
 import Badge from '../components/ui/Badge';
-import Modal from '../components/ui/Modal';
+import Spinner from '../components/ui/Spinner';
+import EmptyState from '../components/ui/EmptyState';
+import { Card, CardHeader, CardBody } from '../components/ui/Card';
+
+const statusOptions = [
+  { value: 'present', label: 'Present', icon: CheckCircle, color: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
+  { value: 'absent', label: 'Absent', icon: XCircle, color: 'text-red-600 bg-red-50 border-red-200' },
+  { value: 'late', label: 'Late', icon: Clock, color: 'text-amber-600 bg-amber-50 border-amber-200' },
+];
 
 export default function Attendance() {
-  const { isStudent, isAdmin, isTeacher } = useAuth();
-  const [records, setRecords] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [todayStatus, setTodayStatus] = useState(null);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [filters, setFilters] = useState({ status: '', startDate: '', endDate: '' });
-  const [markModal, setMarkModal] = useState(false);
-  const [students, setStudents] = useState([]);
   const [classes, setClasses] = useState([]);
   const [selectedClass, setSelectedClass] = useState('');
-  const [markData, setMarkData] = useState({ userId: '', status: 'present', notes: '' });
-
-  const fetchRecords = async () => {
-    try {
-      const params = {};
-      if (filters.status) params.status = filters.status;
-      if (filters.startDate) params.startDate = filters.startDate;
-      if (filters.endDate) params.endDate = filters.endDate;
-
-      const { data } = await attendanceAPI.getAll(params);
-      setRecords(data.data);
-    } catch (err) {
-      console.error('Fetch attendance error:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchTodayStatus = async () => {
-    try {
-      const { data } = await attendanceAPI.getTodayStatus();
-      setTodayStatus(data.data);
-    } catch (err) {
-      console.error('Today status error:', err);
-    }
-  };
+  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [records, setRecords] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [statusMap, setStatusMap] = useState({});
 
   useEffect(() => {
-    fetchRecords();
-    if (isStudent) fetchTodayStatus();
-    if (isAdmin || isTeacher) {
-      classesAPI.getAll().then((res) => setClasses(res.data.data));
-    }
-  }, [filters, isStudent, isAdmin, isTeacher]);
+    classAPI.getAll().then(({ data }) => setClasses(data.data));
+  }, []);
 
-  const handleCheckIn = async () => {
-    setActionLoading(true);
-    try {
-      await attendanceAPI.checkIn();
-      fetchTodayStatus();
-      fetchRecords();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Check-in failed');
-    } finally {
-      setActionLoading(false);
-    }
+  useEffect(() => {
+    if (!selectedClass) return;
+
+    const fetchAttendance = async () => {
+      setLoading(true);
+      try {
+        const { data } = await attendanceAPI.getByClass(selectedClass, date);
+        setRecords(data.data);
+        const map = {};
+        data.data.forEach(({ student, attendance }) => {
+          map[student._id] = attendance?.status || 'present';
+        });
+        setStatusMap(map);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAttendance();
+  }, [selectedClass, date]);
+
+  const handleStatusChange = (studentId, status) => {
+    setStatusMap((prev) => ({ ...prev, [studentId]: status }));
   };
 
-  const handleCheckOut = async () => {
-    setActionLoading(true);
-    try {
-      await attendanceAPI.checkOut();
-      fetchTodayStatus();
-      fetchRecords();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Check-out failed');
-    } finally {
-      setActionLoading(false);
-    }
+  const markAll = (status) => {
+    const map = {};
+    records.forEach(({ student }) => {
+      map[student._id] = status;
+    });
+    setStatusMap(map);
   };
 
-  const loadStudents = async (classId) => {
-    setSelectedClass(classId);
-    if (classId) {
-      const { data } = await usersAPI.getStudentsByClass(classId);
-      setStudents(data.data);
-    } else {
-      setStudents([]);
-    }
-  };
-
-  const handleMarkAttendance = async (e) => {
-    e.preventDefault();
+  const handleSave = async () => {
+    setSaving(true);
     try {
-      await attendanceAPI.mark(markData);
-      setMarkModal(false);
-      setMarkData({ userId: '', status: 'present', notes: '' });
-      fetchRecords();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to mark attendance');
-    }
-  };
-
-  const handleBulkMark = async (status) => {
-    if (!selectedClass || students.length === 0) return;
-    try {
-      await attendanceAPI.bulkMark({
-        records: students.map((s) => ({ userId: s._id, status })),
+      await attendanceAPI.mark({
+        classId: selectedClass,
+        date,
+        records: Object.entries(statusMap).map(([studentId, status]) => ({
+          studentId,
+          status,
+        })),
       });
-      fetchRecords();
+      alert('Attendance saved successfully!');
     } catch (err) {
-      alert(err.response?.data?.message || 'Bulk mark failed');
+      alert(err.response?.data?.message || 'Failed to save attendance');
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (loading) return <LoadingSpinner size="lg" />;
+  const classOptions = classes.map((c) => ({
+    value: c._id,
+    label: `${c.name} - ${c.section} (${c.subject})`,
+  }));
+
+  const presentCount = Object.values(statusMap).filter((s) => s === 'present').length;
+  const absentCount = Object.values(statusMap).filter((s) => s === 'absent').length;
+  const lateCount = Object.values(statusMap).filter((s) => s === 'late').length;
 
   return (
-    <div className="space-y-6">
-      {isStudent && (
-        <div className="card flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h3 className="font-semibold">Today's Status</h3>
-            <div className="mt-1 flex items-center gap-3">
-              {todayStatus?.status ? (
-                <Badge variant={todayStatus.status}>{todayStatus.status}</Badge>
-              ) : (
-                <span className="text-sm text-gray-500">Not marked yet</span>
-              )}
-              {todayStatus?.checkIn && (
-                <span className="text-sm text-gray-500">
-                  In: {new Date(todayStatus.checkIn).toLocaleTimeString()}
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="flex gap-3">
-            <button onClick={handleCheckIn} disabled={todayStatus?.checkedIn || actionLoading} className="btn-success">
-              <LogIn className="h-4 w-4" /> Check In
-            </button>
-            <button
-              onClick={handleCheckOut}
-              disabled={!todayStatus?.checkedIn || todayStatus?.checkedOut || actionLoading}
-              className="btn-secondary"
-            >
-              <LogOut className="h-4 w-4" /> Check Out
-            </button>
-          </div>
-        </div>
-      )}
-
-      {(isAdmin || isTeacher) && (
-        <div className="card">
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="flex-1">
-              <label className="label">Select Class</label>
-              <select className="input" value={selectedClass} onChange={(e) => loadStudents(e.target.value)}>
-                <option value="">Choose a class...</option>
-                {classes.map((c) => (
-                  <option key={c._id} value={c._id}>{c.name} ({c.code})</option>
-                ))}
-              </select>
-            </div>
-            {selectedClass && (
-              <>
-                <button onClick={() => handleBulkMark('present')} className="btn-success">Mark All Present</button>
-                <button onClick={() => handleBulkMark('absent')} className="btn-danger">Mark All Absent</button>
-                <button onClick={() => setMarkModal(true)} className="btn-primary">Mark Individual</button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="card">
-        <div className="mb-4 flex flex-wrap items-center gap-4">
-          <div className="relative flex-1">
-            <Filter className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-            <select
-              className="input pl-9"
-              value={filters.status}
-              onChange={(e) => setFilters({ ...filters, status: e.target.value })}
-            >
-              <option value="">All Statuses</option>
-              <option value="present">Present</option>
-              <option value="absent">Absent</option>
-              <option value="late">Late</option>
-              <option value="half-day">Half Day</option>
-              <option value="leave">Leave</option>
-            </select>
-          </div>
-          <input
-            type="date"
-            className="input w-auto"
-            value={filters.startDate}
-            onChange={(e) => setFilters({ ...filters, startDate: e.target.value })}
-          />
-          <input
-            type="date"
-            className="input w-auto"
-            value={filters.endDate}
-            onChange={(e) => setFilters({ ...filters, endDate: e.target.value })}
-          />
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-gray-200 text-gray-500">
-                {!isStudent && <th className="pb-3 font-medium">Student</th>}
-                <th className="pb-3 font-medium">Date</th>
-                <th className="pb-3 font-medium">Status</th>
-                <th className="pb-3 font-medium">Check In</th>
-                <th className="pb-3 font-medium">Check Out</th>
-                {!isStudent && <th className="pb-3 font-medium">Marked By</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {records.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-gray-500">No attendance records found</td>
-                </tr>
-              ) : (
-                records.map((record) => (
-                  <tr key={record._id} className="border-b border-gray-100 hover:bg-gray-50">
-                    {!isStudent && (
-                      <td className="py-3">
-                        <div>
-                          <p className="font-medium">{record.user?.name}</p>
-                          <p className="text-xs text-gray-500">{record.user?.studentId}</p>
-                        </div>
-                      </td>
-                    )}
-                    <td className="py-3">{new Date(record.date).toLocaleDateString()}</td>
-                    <td className="py-3"><Badge variant={record.status}>{record.status}</Badge></td>
-                    <td className="py-3">{record.checkIn ? new Date(record.checkIn).toLocaleTimeString() : '—'}</td>
-                    <td className="py-3">{record.checkOut ? new Date(record.checkOut).toLocaleTimeString() : '—'}</td>
-                    {!isStudent && <td className="py-3">{record.markedBy?.name || '—'}</td>}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <Modal isOpen={markModal} onClose={() => setMarkModal(false)} title="Mark Attendance">
-        <form onSubmit={handleMarkAttendance} className="space-y-4">
-          <div>
-            <label className="label">Student</label>
-            <select
-              className="input"
-              value={markData.userId}
-              onChange={(e) => setMarkData({ ...markData, userId: e.target.value })}
-              required
-            >
-              <option value="">Select student...</option>
-              {students.map((s) => (
-                <option key={s._id} value={s._id}>{s.name} ({s.studentId})</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">Status</label>
-            <select
-              className="input"
-              value={markData.status}
-              onChange={(e) => setMarkData({ ...markData, status: e.target.value })}
-            >
-              <option value="present">Present</option>
-              <option value="absent">Absent</option>
-              <option value="late">Late</option>
-              <option value="half-day">Half Day</option>
-              <option value="leave">Leave</option>
-            </select>
-          </div>
-          <div>
-            <label className="label">Notes</label>
-            <textarea
-              className="input"
-              rows={3}
-              value={markData.notes}
-              onChange={(e) => setMarkData({ ...markData, notes: e.target.value })}
+    <div className="page-container space-y-6">
+      <Card>
+        <CardBody>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+            <Select
+              label="Select Class"
+              className="flex-1"
+              value={selectedClass}
+              onChange={(e) => setSelectedClass(e.target.value)}
+              placeholder="Choose a class..."
+              options={classOptions}
+            />
+            <Input
+              label="Date"
+              type="date"
+              className="w-full sm:w-48"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
             />
           </div>
-          <div className="flex justify-end gap-3">
-            <button type="button" onClick={() => setMarkModal(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Mark Attendance</button>
+        </CardBody>
+      </Card>
+
+      {!selectedClass ? (
+        <Card>
+          <EmptyState
+            title="Select a class"
+            description="Choose a class and date to mark attendance"
+          />
+        </Card>
+      ) : loading ? (
+        <Spinner />
+      ) : (
+        <>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex gap-3">
+              <Badge variant="present">{presentCount} Present</Badge>
+              <Badge variant="absent">{absentCount} Absent</Badge>
+              <Badge variant="late">{lateCount} Late</Badge>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" onClick={() => markAll('present')}>
+                Mark All Present
+              </Button>
+              <Button onClick={handleSave} loading={saving}>
+                <Save className="h-4 w-4" />
+                Save Attendance
+              </Button>
+            </div>
           </div>
-        </form>
-      </Modal>
+
+          <Card>
+            <CardHeader title="Student List" subtitle={`${records.length} students enrolled`} />
+            <div className="divide-y divide-slate-100">
+              {records.map(({ student }) => (
+                <div
+                  key={student._id}
+                  className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="font-medium text-slate-900">{student.name}</p>
+                    <p className="text-sm text-slate-500">{student.rollNumber}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    {statusOptions.map(({ value, label, icon: Icon, color }) => (
+                      <button
+                        key={value}
+                        onClick={() => handleStatusChange(student._id, value)}
+                        className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-all ${
+                          statusMap[student._id] === value
+                            ? color
+                            : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

@@ -4,24 +4,28 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 
 const pageTitles = {
-  '/dashboard': 'Dashboard',
-  '/attendance': 'Attendance',
-  '/users': 'Users',
-  '/classes': 'Classes',
-  '/profile': 'Profile',
+  '/dashboard': { title: 'Dashboard', subtitle: 'Overview of attendance metrics' },
+  '/students': { title: 'Students', subtitle: 'Manage student records' },
+  '/classes': { title: 'Classes', subtitle: 'Manage classes and sections' },
+  '/attendance': { title: 'Attendance', subtitle: 'Mark daily attendance' },
+  '/reports': { title: 'Reports', subtitle: 'Attendance reports and analytics' },
 };
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
-  const title = pageTitles[location.pathname] || 'Smart Attendance';
+  const page = pageTitles[location.pathname] || { title: 'Smart Attendance' };
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex flex-1 flex-col overflow-hidden">
-        <Header onMenuClick={() => setSidebarOpen(true)} title={title} />
-        <main className="flex-1 overflow-y-auto p-4 lg:p-8">
+        <Header
+          title={page.title}
+          subtitle={page.subtitle}
+          onMenuClick={() => setSidebarOpen(true)}
+        />
+        <main className="flex-1 overflow-y-auto">
           <Outlet />
         </main>
       </div>

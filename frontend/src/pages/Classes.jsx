@@ -1,27 +1,30 @@
-import { useState, useEffect } from 'react';
-import { Plus, Pencil, Trash2, Users } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { classesAPI, usersAPI } from '../services/api';
-import LoadingSpinner from '../components/ui/LoadingSpinner';
+import { useEffect, useState } from 'react';
+import { Plus, Pencil, Trash2, GraduationCap, Users } from 'lucide-react';
+import { classAPI } from '../services/api';
+import Button from '../components/ui/Button';
+import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
+import Spinner from '../components/ui/Spinner';
+import EmptyState from '../components/ui/EmptyState';
+import { Card } from '../components/ui/Card';
 
-const emptyForm = { name: '', code: '', department: '', teacher: '', schedule: '', description: '' };
+const emptyForm = { name: '', section: '', subject: '', schedule: '' };
 
 export default function Classes() {
-  const { isAdmin } = useAuth();
   const [classes, setClasses] = useState([]);
-  const [teachers, setTeachers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingClass, setEditingClass] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
 
   const fetchClasses = async () => {
+    setLoading(true);
     try {
-      const { data } = await classesAPI.getAll();
+      const { data } = await classAPI.getAll();
       setClasses(data.data);
     } catch (err) {
-      console.error('Fetch classes error:', err);
+      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -29,146 +32,159 @@ export default function Classes() {
 
   useEffect(() => {
     fetchClasses();
-    if (isAdmin) {
-      usersAPI.getAll({ role: 'teacher' }).then((res) => setTeachers(res.data.data));
-    }
-  }, [isAdmin]);
+  }, []);
 
   const openCreate = () => {
-    setEditingClass(null);
+    setEditing(null);
     setForm(emptyForm);
     setModalOpen(true);
   };
 
   const openEdit = (cls) => {
-    setEditingClass(cls);
+    setEditing(cls);
     setForm({
       name: cls.name,
-      code: cls.code,
-      department: cls.department,
-      teacher: cls.teacher?._id || '',
+      section: cls.section,
+      subject: cls.subject,
       schedule: cls.schedule || '',
-      description: cls.description || '',
     });
     setModalOpen(true);
   };
 
-  const handleSubmit = async (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
+    setSaving(true);
     try {
-      const payload = { ...form };
-      if (!payload.teacher) delete payload.teacher;
-
-      if (editingClass) {
-        await classesAPI.update(editingClass._id, payload);
+      if (editing) {
+        await classAPI.update(editing._id, form);
       } else {
-        await classesAPI.create(payload);
+        await classAPI.create(form);
       }
       setModalOpen(false);
       fetchClasses();
     } catch (err) {
-      alert(err.response?.data?.message || 'Operation failed');
+      alert(err.response?.data?.message || 'Failed to save class');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDelete = async (id) => {
-    if (!confirm('Are you sure you want to deactivate this class?')) return;
+    if (!confirm('Are you sure you want to delete this class?')) return;
     try {
-      await classesAPI.delete(id);
+      await classAPI.delete(id);
       fetchClasses();
     } catch (err) {
-      alert(err.response?.data?.message || 'Delete failed');
+      alert(err.response?.data?.message || 'Failed to delete class');
     }
   };
 
-  if (loading) return <LoadingSpinner size="lg" />;
-
   return (
-    <div className="space-y-6">
-      {isAdmin && (
-        <div className="flex justify-end">
-          <button onClick={openCreate} className="btn-primary">
-            <Plus className="h-4 w-4" /> Add Class
-          </button>
+    <div className="page-container space-y-6">
+      <div className="flex justify-end">
+        <Button onClick={openCreate}>
+          <Plus className="h-4 w-4" />
+          Add Class
+        </Button>
+      </div>
+
+      {loading ? (
+        <Spinner />
+      ) : classes.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={GraduationCap}
+            title="No classes yet"
+            description="Create your first class to start managing attendance"
+            action={<Button onClick={openCreate}>Add Class</Button>}
+          />
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {classes.map((cls) => (
+            <Card key={cls._id} className="group transition-shadow hover:shadow-md">
+              <div className="p-6">
+                <div className="flex items-start justify-between">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-100">
+                    <GraduationCap className="h-6 w-6 text-primary-600" />
+                  </div>
+                  <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                    <button
+                      onClick={() => openEdit(cls)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-primary-600"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      onClick={() => handleDelete(cls._id)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+                <h3 className="mt-4 text-lg font-semibold text-slate-900">
+                  {cls.name} — Section {cls.section}
+                </h3>
+                <p className="mt-1 text-sm text-slate-500">{cls.subject}</p>
+                {cls.schedule && (
+                  <p className="mt-2 text-xs text-slate-400">{cls.schedule}</p>
+                )}
+                <div className="mt-4 flex items-center gap-4 border-t border-slate-100 pt-4">
+                  <div className="flex items-center gap-1.5 text-sm text-slate-600">
+                    <Users className="h-4 w-4 text-slate-400" />
+                    {cls.studentCount} students
+                  </div>
+                  {cls.teacher && (
+                    <p className="text-sm text-slate-500">{cls.teacher.name}</p>
+                  )}
+                </div>
+              </div>
+            </Card>
+          ))}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
-        {classes.map((cls) => (
-          <div key={cls._id} className="card group relative transition-shadow hover:shadow-md">
-            <div className="mb-4 flex items-start justify-between">
-              <div>
-                <h3 className="text-lg font-semibold text-gray-900">{cls.name}</h3>
-                <span className="mt-1 inline-block rounded-md bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-700">
-                  {cls.code}
-                </span>
-              </div>
-              {isAdmin && (
-                <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                  <button onClick={() => openEdit(cls)} className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-primary-600">
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                  <button onClick={() => handleDelete(cls._id)} className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-600">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-2 text-sm text-gray-500">
-              <p><span className="font-medium text-gray-700">Department:</span> {cls.department}</p>
-              <p><span className="font-medium text-gray-700">Teacher:</span> {cls.teacher?.name || 'Unassigned'}</p>
-              {cls.schedule && <p><span className="font-medium text-gray-700">Schedule:</span> {cls.schedule}</p>}
-            </div>
-
-            <div className="mt-4 flex items-center gap-2 border-t border-gray-100 pt-4">
-              <Users className="h-4 w-4 text-gray-400" />
-              <span className="text-sm text-gray-500">{cls.studentCount || 0} students enrolled</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {classes.length === 0 && (
-        <div className="card py-12 text-center text-gray-500">No classes found</div>
-      )}
-
-      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editingClass ? 'Edit Class' : 'Add Class'} size="lg">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="label">Class Name</label>
-              <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-            </div>
-            <div>
-              <label className="label">Class Code</label>
-              <input className="input" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required />
-            </div>
-            <div>
-              <label className="label">Department</label>
-              <input className="input" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} required />
-            </div>
-            <div>
-              <label className="label">Teacher</label>
-              <select className="input" value={form.teacher} onChange={(e) => setForm({ ...form, teacher: e.target.value })}>
-                <option value="">Select teacher...</option>
-                {teachers.map((t) => (
-                  <option key={t._id} value={t._id}>{t.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-2">
-              <label className="label">Schedule</label>
-              <input className="input" value={form.schedule} onChange={(e) => setForm({ ...form, schedule: e.target.value })} placeholder="e.g. Mon-Fri 9:00 AM - 5:00 PM" />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="label">Description</label>
-              <textarea className="input" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </div>
-          </div>
+      <Modal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit Class' : 'Add Class'}
+      >
+        <form onSubmit={handleSave} className="space-y-4">
+          <Input
+            label="Class Name"
+            placeholder="e.g. Computer Science"
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            required
+          />
+          <Input
+            label="Section"
+            placeholder="e.g. A"
+            value={form.section}
+            onChange={(e) => setForm({ ...form, section: e.target.value })}
+            required
+          />
+          <Input
+            label="Subject"
+            placeholder="e.g. Data Structures"
+            value={form.subject}
+            onChange={(e) => setForm({ ...form, subject: e.target.value })}
+            required
+          />
+          <Input
+            label="Schedule"
+            placeholder="e.g. Mon-Fri 9:00 AM"
+            value={form.schedule}
+            onChange={(e) => setForm({ ...form, schedule: e.target.value })}
+          />
           <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">{editingClass ? 'Update' : 'Create'}</button>
+            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={saving}>
+              {editing ? 'Update' : 'Create'}
+            </Button>
           </div>
         </form>
       </Modal>
